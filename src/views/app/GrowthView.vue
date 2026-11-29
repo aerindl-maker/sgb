@@ -65,7 +65,12 @@
 			</VideoScanCard>
 		</v-dialog>
 		<v-dialog class="w-100 w-md-50 w-lg-33" location="center" v-model="showUploadDialog">
-			<ImageUploadCard @clear="onClearUploadDialog" @close="onCloseUploadDialog">
+			<ImageUploadCard
+				:show-info="uploadDiseaseSolutions.length > 0"
+				@info="showSolutionDialog = true"
+				@clear="onClearUploadDialog"
+				@close="onCloseUploadDialog"
+			>
 				<v-file-upload
 					v-if="!fileUpload"
 					rounded
@@ -82,6 +87,17 @@
 					@draw="onDrawImageUpload"
 				></ImageBoundingBoxRenderer>
 			</ImageUploadCard>
+		</v-dialog>
+		<v-dialog
+			class="w-100 w-md-50 w-lg-33"
+			location="center"
+			scrollable
+			v-model="showSolutionDialog"
+		>
+			<DiseaseSolutionCard
+				:diseases="uploadDiseaseSolutions"
+				@close="showSolutionDialog = false"
+			></DiseaseSolutionCard>
 		</v-dialog>
 		<v-fab
 			icon
@@ -115,6 +131,7 @@
 </template>
 
 <script setup lang="ts">
+import DiseaseSolutionCard from "@/components/app/growth/DiseaseSolutionCard.vue"
 import ImageBoundingBoxRenderer from "@/components/app/growth/ImageBoundingBoxRenderer.vue"
 import PlantCameraPreview from "@/components/app/growth/PlantCameraPreview.vue"
 import PlantHeightCameraCard from "@/components/app/growth/PlantHeightCameraCard.vue"
@@ -133,6 +150,7 @@ import type { CaptureSchema } from "@/schemas/CaptureSchema"
 import type { DetectionRawSchema } from "@/schemas/DetectionSchema"
 import { PlantDetectionSchema } from "@/schemas/PlantHeightSchema"
 import { useParameterStore } from "@/stores/parameter"
+import { getDiseaseSolutions } from "@/utils/disease.solutions"
 import { storeToRefs } from "pinia"
 import { computed, nextTick, onMounted, onUnmounted, ref } from "vue"
 
@@ -422,13 +440,20 @@ const onClickImage = async () => {
 
 const onClearUploadDialog = () => {
 	fileUpload.value = undefined
+	uploadDetections.value = []
+	showSolutionDialog.value = false
 }
 
 const onCloseUploadDialog = () => {
 	showUploadDialog.value = false
 	fileUpload.value = undefined
 	uploadDetections.value = []
+	showSolutionDialog.value = false
 }
+
+// --- Disease Solutions
+const showSolutionDialog = ref(false)
+const uploadDiseaseSolutions = computed(() => getDiseaseSolutions(uploadDetections.value.map(d => d.class)))
 
 // --- CLD Upload Detection
 const uploadDetections = ref<DetectionRawSchema[]>([])

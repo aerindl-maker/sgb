@@ -23,6 +23,13 @@
                 color="red"
                 @click="onClear"
             ></v-btn>
+            <v-btn
+                v-if="showInfo"
+                icon="mdi-information-outline"
+                size="small"
+                color="accent"
+                @click="onInfo"
+            ></v-btn>
             <v-spacer></v-spacer>
             <v-btn
                 text="Close"
@@ -38,6 +45,8 @@
 //
 
 const props = defineProps<{
+    showInfo?: boolean
+    onInfo?: () => any
     onClear?: () => any
     onClose?: () => any
 }>()
