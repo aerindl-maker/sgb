@@ -1,3 +1,5 @@
+import { assessReadings, formatReadingValue } from "@/utils/reading.guides"
+import type { ReadingGuideSchema } from "@/schemas/ReadingGuideSchema"
 import type { ReadingSchema } from "@/schemas/ReadingSchema"
 import type { ReportFormat } from "@/schemas/ReportSchema"
 import { Chart } from "chart.js/auto"
@@ -8,7 +10,10 @@ import Papa from "papaparse"
 
 type ReportRow = Record<string, string | number | Date>
 type ReportReading = Pick<ReadingSchema, "createdAt" | "value" | "unit">
-type ReportSection = { title: string, readings: ReportReading[] }
+type ReportSection = { title: string, readings: ReportReading[], guide?: ReadingGuideSchema }
+
+type PdfColor = number | readonly [number, number, number]
+type PdfNote = { lines: string[], bold: boolean, color: PdfColor, bullet: boolean, gap: number }
 
 const reportMimes: Record<ReportFormat, string> = {
     csv: "text/csv",
@@ -22,11 +27,19 @@ const pdfLayout = {
     periodY: 74,
     sectionsY: 87,
     lineHeight: 12,
-    sectionHeight: 127,
     sectionTitleY: 16,
     sectionEmptyY: 36,
+    sectionGap: 14,
     chartY: 21,
     chartHeight: 100,
+    notesY: 135,
+    noteFontSize: 9,
+    noteLineHeight: 11,
+    noteGap: 5,
+    noteIndent: 10,
+    noteMuted: 65,
+    noteGood: [46, 125, 50],
+    noteBad: [198, 40, 40],
     chartScale: 2,
     chartFontSize: 18,
     chartTextColor: "#333",
@@ -163,7 +176,80 @@ export default () => {
         return sectionsY + periodLines.length * lineHeight
     }
 
-    const drawSection = (pdf: jsPDF, section: ReportSection, top: number, width: number, color?: string) => {
+    const setNoteStyle = (pdf: jsPDF, bold: boolean, color: PdfColor) => {
+        pdf.setFont("helvetica", bold ? "bold" : "normal").setFontSize(pdfLayout.noteFontSize)
+        if (typeof color == "number") pdf.setTextColor(color)
+        else pdf.setTextColor(...color)
+    }
+
+    // --- Wraps the text now so the section height is known before drawing
+    const toNote = (pdf: jsPDF, text: string, width: number, options: Partial<Omit<PdfNote, "lines">> = {}) => {
+        const { bold = false, color = pdfLayout.noteMuted, bullet = false, gap = 0 } = options
+        setNoteStyle(pdf, bold, color)
+        const lines: string[] = pdf.splitTextToSize(text, bullet ? width - pdfLayout.noteIndent * 2 : width)
+        return { lines, bold, color, bullet, gap }
+    }
+
+    // --- Summary line, then either an in-range note or each issue with its cause and steps
+    const buildNotes = (pdf: jsPDF, section: ReportSection, width: number) => {
+        const { noteGap, noteGood, noteBad } = pdfLayout
+        const values = section.readings.map(reading => reading.value)
+        const unit = section.readings[0]?.unit ?? ""
+        if (!values.length) return []
+
+        const min = values.reduce((a, b) => Math.min(a, b), Infinity)
+        const max = values.reduce((a, b) => Math.max(a, b), -Infinity)
+        const avg = values.reduce((a, b) => a + b, 0) / values.length
+        const summary = [
+            `Min ${formatReadingValue(min, unit)}`,
+            `Avg ${formatReadingValue(avg, unit)}`,
+            `Max ${formatReadingValue(max, unit)}`,
+        ]
+
+        const { guide } = section
+        if (guide) summary.push(`Ideal ${formatReadingValue(guide.min)} to ${formatReadingValue(guide.max, unit)}`)
+        const notes = [toNote(pdf, summary.join("   |   "), width)]
+        if (!guide) return notes
+
+        const issues = assessReadings(guide, values, unit)
+        if (!issues.length) {
+            notes.push(toNote(pdf, "Within the ideal range for this period. No action needed.", width, { bold: true, color: noteGood, gap: noteGap }))
+            return notes
+        }
+
+        for (const issue of issues) {
+            notes.push(toNote(pdf, issue.finding, width, { bold: true, color: noteBad, gap: noteGap }))
+            notes.push(toNote(pdf, issue.cause, width))
+            notes.push(...issue.steps.map(step => toNote(pdf, step, width, { bullet: true })))
+        }
+
+        return notes
+    }
+
+    const measureSection = (section: ReportSection, notes: PdfNote[]) => {
+        const { sectionEmptyY, sectionGap, notesY, noteLineHeight } = pdfLayout
+        if (!section.readings.length) return sectionEmptyY + sectionGap
+
+        const notesHeight = notes.reduce((sum, note) => sum + note.gap + note.lines.length * noteLineHeight, 0)
+        return notesY + notesHeight - noteLineHeight + sectionGap
+    }
+
+    const drawNotes = (pdf: jsPDF, notes: PdfNote[], top: number) => {
+        const { margin, notesY, noteLineHeight, noteIndent } = pdfLayout
+        let y = top + notesY
+
+        for (const note of notes) {
+            setNoteStyle(pdf, note.bold, note.color)
+            y += note.gap
+            if (note.bullet) pdf.text("-", margin + noteIndent, y)
+            for (const line of note.lines) {
+                pdf.text(line, note.bullet ? margin + noteIndent * 2 : margin, y)
+                y += noteLineHeight
+            }
+        }
+    }
+
+    const drawSection = (pdf: jsPDF, section: ReportSection, notes: PdfNote[], top: number, width: number, color?: string) => {
         const { margin, sectionTitleY, sectionEmptyY, chartY, chartHeight } = pdfLayout
         const unit = section.readings[0]?.unit
 
@@ -179,6 +265,7 @@ export default () => {
 
         const image = renderChartImage(section.readings, width, color)
         pdf.addImage(image, "PNG", margin, top + chartY, width, chartHeight, undefined, "FAST")
+        drawNotes(pdf, notes, top)
     }
 
     // --- Sections are drawn in the given order, with readings expected sorted by time
@@ -186,20 +273,23 @@ export default () => {
         const pdf = new jsPDF({ orientation: "portrait", unit: "pt", format: "letter" })
         pdf.setProperties({ title: "SGB Monitoring Report" })
 
-        const { margin, sectionHeight } = pdfLayout
+        const { margin } = pdfLayout
         const width = pdf.internal.pageSize.getWidth() - margin * 2
         const bottom = pdf.internal.pageSize.getHeight() - margin
         let top = drawHeading(pdf, period, width)
 
         for (const section of sections) {
-            if (top + sectionHeight > bottom) {
+            const notes = buildNotes(pdf, section, width)
+            const height = measureSection(section, notes)
+
+            if (top + height > bottom) {
                 pdf.addPage()
                 top = margin
             }
 
             await yieldToUi()
-            drawSection(pdf, section, top, width, color)
-            top += sectionHeight
+            drawSection(pdf, section, notes, top, width, color)
+            top += height
         }
 
         return pdf

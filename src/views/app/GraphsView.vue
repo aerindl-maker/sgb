@@ -252,6 +252,7 @@ import useToast from "@/composables/use-toast"
 import { useEspStore } from "@/stores/esp"
 import { useReadingStore } from "@/stores/reading"
 import { toCentimeters } from "@/utils/plant-height"
+import { getReadingGuide } from "@/utils/reading.guides"
 import type { GraphQuerySchema } from "@/schemas/GraphSchema"
 import type { PlantHeightSchema } from "@/schemas/PlantHeightSchema"
 import type { ReadingSchema } from "@/schemas/ReadingSchema"
@@ -325,7 +326,11 @@ const pdfSections = computed<ReportSection[]>(() => [
     { title: "Soil Moisture", readings: soilMoistures.value },
     { title: "Light", readings: lights.value },
     { title: "Height History", readings: plantHeights.value.map(toHeightReading) },
-].map(section => ({ ...section, readings: [...section.readings].sort(byCreatedAt) })))
+].map(section => ({
+    ...section,
+    readings: [...section.readings].sort(byCreatedAt),
+    guide: getReadingGuide(section.title),
+})))
 
 const onClickExportPDF = async () => {
     isPDFExporting.value = true
