@@ -61,6 +61,13 @@
                 :loading="downloading"
                 @click="onDownload"
             ></v-btn>
+            <v-btn
+                v-if="showInfo"
+                size="small"
+                icon="mdi-information-outline"
+                color="accent"
+                @click="onInfo"
+            ></v-btn>
             <v-spacer></v-spacer>
             <v-btn
                 text="Close"
@@ -80,6 +87,8 @@ const props = defineProps<{
     uploading?: boolean
     downloading?: boolean
     hideBoundingBox?: boolean
+    showInfo?: boolean
+    onInfo?: () => any
     onClose?: () => any
     onPause?: () => any
     onUpload?: () => any

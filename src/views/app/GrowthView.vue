@@ -46,6 +46,8 @@
 				:uploading="freezeFrameUploading"
 				:downloading="freezeFrameDownloading"
 				:hide-bounding-box="!showDetectionBBox"
+				:show-info="freezeScanning && showDetectionBBox && scanDiseaseSolutions.length > 0"
+				@info="onOpenSolutionDialog(`scan`)"
 				@close="onCloseDialog"
 				@pause="onClickPauseFrame"
 				@upload="onClickUpload"
@@ -67,7 +69,7 @@
 		<v-dialog class="w-100 w-md-50 w-lg-33" location="center" v-model="showUploadDialog">
 			<ImageUploadCard
 				:show-info="uploadDiseaseSolutions.length > 0"
-				@info="showSolutionDialog = true"
+				@info="onOpenSolutionDialog(`upload`)"
 				@clear="onClearUploadDialog"
 				@close="onCloseUploadDialog"
 			>
@@ -95,7 +97,7 @@
 			v-model="showSolutionDialog"
 		>
 			<DiseaseSolutionCard
-				:diseases="uploadDiseaseSolutions"
+				:diseases="solutionDiseases"
 				@close="showSolutionDialog = false"
 			></DiseaseSolutionCard>
 		</v-dialog>
@@ -331,6 +333,7 @@ const freezeFrameDownloading = ref(false)
 const onCloseDialog = async () => {
 	freezeScanning.value = false
 	showScanDialog.value = false
+	showSolutionDialog.value = false
 	detections.value = []
 }
 
@@ -453,7 +456,15 @@ const onCloseUploadDialog = () => {
 
 // --- Disease Solutions
 const showSolutionDialog = ref(false)
+const solutionSource = ref<"scan" | "upload">("upload")
+const scanDiseaseSolutions = computed(() => getDiseaseSolutions(detections.value.map(d => d.class)))
 const uploadDiseaseSolutions = computed(() => getDiseaseSolutions(uploadDetections.value.map(d => d.class)))
+const solutionDiseases = computed(() => solutionSource.value === "scan" ? scanDiseaseSolutions.value : uploadDiseaseSolutions.value)
+
+const onOpenSolutionDialog = (source: "scan" | "upload") => {
+	solutionSource.value = source
+	showSolutionDialog.value = true
+}
 
 // --- CLD Upload Detection
 const uploadDetections = ref<DetectionRawSchema[]>([])
